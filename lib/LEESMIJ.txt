@@ -1,0 +1,8 @@
+Lokale kopieën van externe bibliotheken (geen CDN).
+
+- jsbarcode.all.min.js  JsBarcode 3.12.3 (MIT)
+- qrcode.js             qrcode-generator 2.0.4 (MIT, Kazuhiko Arase)
+- zxing.min.js          @zxing/library 0.21.3 (Apache-2.0)
+
+Bijwerken: npm i jsbarcode qrcode-generator @zxing/library en kopieer
+jsbarcode/dist/JsBarcode.all.min.js, qrcode-generator/dist/qrcode.js en @zxing/library/umd/index.min.js.

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Loyaltykaarten</title>
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Kaarten">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/favicon-64.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Lijst -->
+  <section id="view-list" class="view" hidden>
+    <header class="topbar">
+      <h1>Kaarten</h1>
+      <button type="button" class="icon-btn" id="btn-backup" aria-label="Back-up">⋯</button>
+    </header>
+    <main class="content">
+      <p id="backup-hint" class="hint" hidden>
+        Nog geen back-up gemaakt. iOS kan de opslag van webapps wissen.
+        <button type="button" class="link-btn" data-go="#/backup">Maak back-up</button>
+      </p>
+      <ul id="card-list" class="card-list"></ul>
+      <div id="empty" class="empty" hidden>
+        <p>Nog geen kaarten.</p>
+        <p class="muted">Tik op <strong>Kaart toevoegen</strong> om te beginnen.</p>
+      </div>
+    </main>
+    <footer class="bottombar">
+      <button type="button" class="btn btn-primary btn-block" data-go="#/nieuw">+ Kaart toevoegen</button>
+    </footer>
+  </section>
+
+  <!-- Kaart tonen -->
+  <section id="view-show" class="view view-show" hidden>
+    <main class="show-main">
+      <h2 id="show-name" class="show-name"></h2>
+      <div id="show-code" class="show-code" aria-live="polite"></div>
+      <p id="show-number" class="show-number"></p>
+      <p id="show-error" class="error" hidden></p>
+    </main>
+    <footer class="bottombar bottombar-light">
+      <button type="button" class="btn btn-ghost" id="btn-edit">Bewerken</button>
+      <button type="button" class="btn btn-dark btn-grow" data-go="#/">Sluiten</button>
+    </footer>
+  </section>
+
+  <!-- Formulier -->
+  <section id="view-form" class="view" hidden>
+    <header class="topbar">
+      <h1 id="form-title">Kaart toevoegen</h1>
+    </header>
+    <main class="content">
+      <form id="card-form" novalidate autocomplete="off">
+        <label class="field">
+          <span>Naam</span>
+          <input id="f-name" name="name" type="text" required maxlength="60" placeholder="Bijv. Albert Heijn" enterkeyhint="next">
+        </label>
+
+        <div class="field">
+          <span>Nummer</span>
+          <div class="row">
+            <input id="f-number" name="number" type="text" required maxlength="500"
+                   placeholder="Typ het nummer" inputmode="text" autocapitalize="off" spellcheck="false">
+            <button type="button" class="btn btn-secondary" id="btn-scan">Scan</button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Type code</span>
+          <select id="f-type" name="type">
+            <option value="EAN13">EAN-13 (meest gebruikt)</option>
+            <option value="EAN8">EAN-8</option>
+            <option value="UPC">UPC-A</option>
+            <option value="CODE128">Code 128</option>
+            <option value="CODE39">Code 39</option>
+            <option value="ITF">ITF (Interleaved 2 of 5)</option>
+            <option value="codabar">Codabar</option>
+            <option value="QR">QR-code</option>
+          </select>
+        </label>
+
+        <fieldset class="field">
+          <legend>Kleur</legend>
+          <div id="f-colors" class="swatches" role="radiogroup" aria-label="Kleur"></div>
+        </fieldset>
+
+        <div id="f-preview" class="preview" aria-hidden="true"></div>
+        <p id="f-error" class="error" role="alert" hidden></p>
+
+        <button type="button" id="btn-delete" class="btn btn-danger btn-block" hidden>Kaart verwijderen</button>
+      </form>
+    </main>
+    <footer class="bottombar">
+      <button type="button" class="btn btn-ghost" id="btn-cancel">Annuleren</button>
+      <button type="submit" form="card-form" class="btn btn-primary btn-grow">Opslaan</button>
+    </footer>
+  </section>
+
+  <!-- Back-up -->
+  <section id="view-backup" class="view" hidden>
+    <header class="topbar">
+      <h1>Back-up</h1>
+    </header>
+    <main class="content">
+      <p>Je kaarten staan alleen op dit toestel. iOS kan de opslag van webapps wissen,
+         bijvoorbeeld als het toestel vol raakt. Maak daarom af en toe een back-up en
+         bewaar het bestand in Bestanden of iCloud Drive.</p>
+      <p class="muted" id="backup-info"></p>
+      <button type="button" class="btn btn-primary btn-block" id="btn-export">Exporteer als JSON</button>
+      <label class="btn btn-secondary btn-block file-btn">
+        Importeer JSON-bestand
+        <input type="file" id="f-import" accept="application/json,.json" hidden>
+      </label>
+      <p class="muted small">Bij import worden kaarten toegevoegd. Een kaart die al bestaat
+         (zelfde id) wordt overschreven door de versie uit het bestand.</p>
+      <p id="backup-msg" class="msg" role="status" hidden></p>
+      <p class="muted small">Er gaat niets van dit toestel af: geen account, geen sync, geen analytics.</p>
+    </main>
+    <footer class="bottombar">
+      <button type="button" class="btn btn-dark btn-block" data-go="#/">Terug</button>
+    </footer>
+  </section>
+
+  <!-- Scanner -->
+  <div id="scanner" class="scanner" hidden>
+    <video id="scan-video" playsinline muted></video>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <p id="scan-msg" class="scan-msg">Richt de camera op de barcode of QR-code.</p>
+    <div class="scan-actions">
+      <button type="button" class="btn btn-light btn-block" id="btn-scan-close">Annuleren, ik typ het nummer</button>
+    </div>
+  </div>
+
+  <script src="lib/jsbarcode.all.min.js"></script>
+  <script src="lib/qrcode.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
