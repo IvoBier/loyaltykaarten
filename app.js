@@ -189,44 +189,222 @@
   }
 
   // ---------- Lijst ----------
+  let listRun = 0;         // telt elke opbouw van de lijst; een locatie-antwoord voor een oudere opbouw wordt genegeerd
+  let nearbyShown = false; // staat de sectie "In de buurt" aan voor deze opbouw?
+
+  function makeTile(c, metaText) {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'card-tile';
+    const color = isHexColor(c.color) ? c.color : DEFAULT_COLOR;
+    btn.style.background = color;
+    btn.style.color = textColorFor(color);
+    btn.dataset.id = c.id;
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = c.name;
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = metaText;
+    btn.append(name, meta);
+    btn.addEventListener('click', () => go('#/kaart/' + encodeURIComponent(c.id)));
+    li.appendChild(btn);
+    return li;
+  }
+
   async function showList() {
+    const run = ++listRun;
     const cards = (await db.all()).sort((a, b) => a.name.localeCompare(b.name, 'nl', { sensitivity: 'base' }));
     const ul = $('#card-list');
     ul.textContent = '';
     cards.forEach((c) => {
-      const li = document.createElement('li');
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'card-tile';
-      const color = isHexColor(c.color) ? c.color : DEFAULT_COLOR;
-      btn.style.background = color;
-      btn.style.color = textColorFor(color);
-      btn.dataset.id = c.id;
-      const name = document.createElement('span');
-      name.className = 'name';
-      name.textContent = c.name;
-      const meta = document.createElement('span');
-      meta.className = 'meta';
-      meta.textContent = TYPES[c.type] ? TYPES[c.type].label : c.type;
-      btn.append(name, meta);
-      btn.addEventListener('click', () => go('#/kaart/' + encodeURIComponent(c.id)));
-      li.dataset.search = foldText(c.name) + '\n' + foldText(c.number);
-      li.appendChild(btn);
+      const li = makeTile(c, TYPES[c.type] ? TYPES[c.type].label : c.type);
+      li.dataset.search = [c.name, c.number].concat(c.keywords || []).map(foldText).join('\n');
       ul.appendChild(li);
     });
     $('#empty').hidden = cards.length > 0;
     // Zoeken heeft pas zin bij meer dan één kaart; elke keer met een lege zoekbalk beginnen.
     $('#search').hidden = cards.length < 2;
     $('#f-search').value = '';
+    $('#nearby-list').textContent = '';
+    setNearbyStatus('');
+    nearbyShown = false;
     applyFilter();
     const lastBackup = await db.getMeta('lastBackup');
     $('#backup-hint').hidden = !(cards.length > 0 && !lastBackup);
+    const locEnabled = await db.getMeta('locEnabled');
+    if (run !== listRun) return;
+    // Zolang er nog niet gekozen is: één keer aanbieden.
+    $('#loc-offer').hidden = !(cards.length > 0 && locEnabled === undefined && geoSupported());
+    if (locEnabled && cards.length > 0) updateNearby(cards, run);
+  }
+
+  // ---------- In de buurt ----------
+  const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+  const SHOP_RADIUS = 250;          // meter
+  const FIX_MAX_AGE = 60 * 1000;    // een positie is een minuut bruikbaar
+  const SHOPS_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // gevonden winkels zijn 30 dagen bruikbaar
+  const SHOPS_MAX_TILES = 40;                     // zoveel plekken worden bewaard, de oudste vallen af
+  const OVERPASS_TIMEOUT = 7000;                  // milliseconden per poging
+  let lastFix = null;   // { pos: { lat, lon, accuracy }, at }
+  let shopTiles = null; // { '52.161,4.491': { at, shops } }, bewaard op het toestel
+
+  function geoSupported() {
+    return 'geolocation' in navigator && window.isSecureContext;
+  }
+
+  /** Geeft { pos } of { pos: null, message }. Vraagt de eerste keer om toestemming. */
+  function getPosition() {
+    if (lastFix && Date.now() - lastFix.at < FIX_MAX_AGE) return Promise.resolve({ pos: lastFix.pos });
+    if (!geoSupported()) {
+      return Promise.resolve({ pos: null, message: 'Locatie is in deze browser niet beschikbaar.' });
+    }
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition((p) => {
+        const pos = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
+        lastFix = { pos, at: Date.now() };
+        resolve({ pos });
+      }, (err) => {
+        const denied = err && err.code === 1;
+        resolve({
+          pos: null,
+          message: denied
+            ? 'Geen toestemming voor locatie. Sta locatie toe voor deze app in de instellingen van je telefoon of browser.'
+            : 'Locatie niet gevonden. Probeer het opnieuw, liefst buiten of bij een raam.'
+        });
+      }, { enableHighAccuracy: true, timeout: 10000, maximumAge: FIX_MAX_AGE });
+    });
+  }
+
+  // Gevonden winkels worden per afgerond punt (ongeveer 100 m) op het toestel bewaard. De openbare
+  // kaartdienst is vaak druk; zo hoeft de app hem per plek maar af en toe te vragen en werkt een
+  // bekende plek ook zonder internet.
+  function shopKey(pos) {
+    return Nearby.roundCoord(pos.lat, 3) + ',' + Nearby.roundCoord(pos.lon, 3);
+  }
+
+  async function loadShopTiles() {
+    if (!shopTiles) shopTiles = (await db.getMeta('shopTiles')) || {};
+    return shopTiles;
+  }
+
+  /** Bewaarde winkels voor deze plek: { shops, fresh } of null. Afstanden gelden vanaf de huidige positie. */
+  async function storedShops(pos) {
+    const tile = (await loadShopTiles())[shopKey(pos)];
+    if (!tile || !Array.isArray(tile.shops)) return null;
+    const shops = tile.shops
+      .map((s) => Object.assign({}, s, { distance: Math.round(Nearby.distance(pos, s)) }))
+      .sort((a, b) => a.distance - b.distance);
+    return { shops, fresh: Date.now() - tile.at < SHOPS_MAX_AGE };
+  }
+
+  async function storeShops(pos, shops) {
+    const tiles = await loadShopTiles();
+    tiles[shopKey(pos)] = {
+      at: Date.now(),
+      shops: shops.map((s) => ({ name: s.name, brand: s.brand, operator: s.operator, lat: s.lat, lon: s.lon }))
+    };
+    Object.keys(tiles).sort((a, b) => tiles[b].at - tiles[a].at).slice(SHOPS_MAX_TILES).forEach((k) => { delete tiles[k]; });
+    await db.setMeta('shopTiles', tiles);
+  }
+
+  async function clearShopTiles() {
+    shopTiles = {};
+    await db.setMeta('shopTiles', {});
+  }
+
+  /**
+   * Vraagt OpenStreetMap welke winkels in de buurt liggen. Alleen de afgeronde positie gaat mee, in de body.
+   * Eén herkansing, omdat de dienst bij drukte direct "probeer het zo opnieuw" antwoordt.
+   */
+  async function fetchShops(pos) {
+    const body = new URLSearchParams({ data: Nearby.overpassQuery(pos, SHOP_RADIUS) });
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 1500));
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), OVERPASS_TIMEOUT);
+      try {
+        const res = await fetch(OVERPASS_URL, {
+          method: 'POST',
+          body,
+          signal: ctrl.signal,
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const shops = Nearby.parseOverpass(await res.json(), pos);
+        await storeShops(pos, shops);
+        return shops;
+      } catch (e) {
+        lastError = e;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw lastError;
+  }
+
+  function formatDistance(m) {
+    if (m < 1000) return Math.max(10, Math.round(m / 10) * 10) + ' m';
+    return (Math.round(m / 100) / 10).toLocaleString('nl-NL') + ' km';
+  }
+
+  function setNearbyStatus(text, canRetry) {
+    $('#nearby-status-text').textContent = text;
+    $('#nearby-status').hidden = !text;
+    $('#btn-nearby-retry').hidden = !canRetry;
+  }
+
+  function renderNearby(cards, pos, shops, statusText, canRetry) {
+    const found = Nearby.nearbyCards(cards, pos, shops);
+    const ul = $('#nearby-list');
+    ul.textContent = '';
+    found.forEach((f) => {
+      const meta = f.reason === 'place' ? 'Eerder hier gebruikt' : f.shopName + ' · ' + formatDistance(f.distance);
+      ul.appendChild(makeTile(f.card, meta));
+    });
+    setNearbyStatus(statusText || (found.length ? '' : 'Geen kaarten voor deze plek.'), canRetry);
+  }
+
+  /** Vult "In de buurt": eerst de onthouden plekken, daarna (als dat aan staat) de winkels van OpenStreetMap. */
+  async function updateNearby(cards, run) {
+    const stale = () => run !== listRun || current.view !== 'list';
+    nearbyShown = true;
+    setNearbyStatus('Locatie zoeken…');
+    applyFilter();
+    const fix = await getPosition();
+    if (stale()) return;
+    if (!fix.pos) { setNearbyStatus(fix.message, true); return; }
+    const pos = fix.pos;
+    const osm = await db.getMeta('osmEnabled');
+    if (stale()) return;
+    if (!osm) { renderNearby(cards, pos, [], ''); return; }
+
+    // Eerst wat al bekend is voor deze plek; alleen opnieuw vragen als dat ontbreekt of verouderd is.
+    const stored = await storedShops(pos);
+    if (stale()) return;
+    const known = stored ? stored.shops : [];
+    if (stored && stored.fresh) { renderNearby(cards, pos, known, ''); return; }
+    renderNearby(cards, pos, known, 'Winkels in de buurt zoeken…');
+    let shops;
+    try {
+      shops = await fetchShops(pos);
+    } catch (e) {
+      if (!stale()) {
+        renderNearby(cards, pos, known, navigator.onLine === false
+          ? 'Geen internet: winkels opzoeken lukt nu niet.'
+          : 'Winkels opzoeken lukte niet; de kaartdienst is druk.', true);
+      }
+      return;
+    }
+    if (!stale()) renderNearby(cards, pos, shops, '');
   }
 
   // Kleine letters en zonder accenten, zodat "hema" ook "HEMA" en "cafe" ook "Café" vindt.
-  function foldText(s) {
-    return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  }
+  const foldText = Nearby.fold;
 
   /** Toont alleen de kaarten waarvan naam of nummer alle zoekwoorden bevat. Geeft de zichtbare tegels terug. */
   function applyFilter() {
@@ -240,11 +418,18 @@
     });
     $('#btn-search-clear').hidden = words.length === 0;
     $('#no-results').hidden = !(items.length > 0 && visible.length === 0);
+    // Tijdens het zoeken alleen de zoekresultaten tonen, zonder de sectie "In de buurt".
+    const sections = nearbyShown && words.length === 0 && items.length > 0;
+    $('#nearby').hidden = !sections;
+    $('#all-title').hidden = !sections;
     return visible;
   }
 
   // ---------- Kaart tonen ----------
+  let showRun = 0; // telt elke keer dat een kaart getoond wordt
+
   async function showCard(id) {
+    const run = ++showRun;
     const card = await db.get(id);
     if (!card) { go('#/', true); return; }
     $('#show-name').textContent = card.name;
@@ -253,7 +438,57 @@
     $('#show-error').hidden = ok;
     if (!ok) $('#show-error').textContent = invalidMessage(card.type);
     $('#btn-edit').onclick = () => go('#/bewerk/' + encodeURIComponent(card.id));
+    setPlaceLine('', null);
     requestWakeLock();
+    if (await db.getMeta('locEnabled')) learnPlace(card.id, run);
+  }
+
+  // ---------- Plekken onthouden ----------
+  const LEARN_DELAY = 3000;              // een kaart die meteen weer dicht gaat telt niet
+  const LEARN_MAX_ACCURACY = 150;        // meter: bij een vagere positie niets onthouden
+  const LEARN_ONCE_PER = 60 * 60 * 1000; // dezelfde plek telt hoogstens één keer per uur
+  const BLOCK_RADIUS = 200;              // meter rond een vergeten plek waar niets meer onthouden wordt
+
+  function setPlaceLine(text, onForget) {
+    $('#show-place').hidden = !text;
+    $('#show-place-text').textContent = text;
+    $('#btn-place-forget').hidden = !onForget;
+    $('#btn-place-forget').onclick = onForget || null;
+  }
+
+  /** Onthoudt dat deze kaart op deze plek getoond is, zodat hij hier voortaan bovenaan komt. */
+  async function learnPlace(id, run) {
+    const stale = () => run !== showRun || current.view !== 'show' || current.id !== id;
+    const fix = await getPosition();
+    if (stale() || !fix.pos || fix.pos.accuracy > LEARN_MAX_ACCURACY) return;
+    await new Promise((resolve) => setTimeout(resolve, LEARN_DELAY));
+    if (stale()) return;
+    const card = await db.get(id);
+    if (!card || stale()) return;
+    const pos = fix.pos;
+    if ((card.noPlaces || []).some((p) => Nearby.distance(p, pos) <= BLOCK_RADIUS)) return;
+    const justCounted = (card.places || []).some((p) =>
+      Nearby.distance(p, pos) <= 100 && Date.now() - Date.parse(p.last) < LEARN_ONCE_PER);
+    if (!justCounted) {
+      card.places = Nearby.addPlace(card.places, pos, new Date().toISOString());
+      await db.put(card);
+      if (stale()) return;
+    }
+    setPlaceLine('Deze plek is onthouden voor deze kaart.', () => forgetPlace(id, pos));
+  }
+
+  /** Haalt deze plek weg bij de kaart en onthoudt hem hier ook niet opnieuw. */
+  async function forgetPlace(id, pos) {
+    const card = await db.get(id);
+    if (!card) return;
+    card.places = Nearby.removePlacesNear(card.places, pos);
+    card.noPlaces = (card.noPlaces || [])
+      .concat({ lat: Nearby.roundCoord(pos.lat, 5), lon: Nearby.roundCoord(pos.lon, 5) })
+      .slice(-10);
+    await db.put(card);
+    if (current.view === 'show' && current.id === id) {
+      setPlaceLine('Deze plek wordt voor deze kaart niet meer gebruikt.', null);
+    }
   }
 
   // Scherm aan laten zolang een kaart getoond wordt (waar ondersteund).
@@ -320,6 +555,7 @@
     $('#f-name').value = editing ? editing.name : '';
     $('#f-number').value = editing ? editing.number : '';
     $('#f-type').value = editing ? editing.type : 'EAN13';
+    $('#f-keywords').value = editing && Array.isArray(editing.keywords) ? editing.keywords.join(', ') : '';
     selectColor(editing && isHexColor(editing.color) ? editing.color : DEFAULT_COLOR);
     $('#btn-delete').hidden = !editing;
     $('#f-error').hidden = true;
@@ -346,6 +582,11 @@
       createdAt: editing ? editing.createdAt : now,
       updatedAt: now
     };
+    const keywords = Nearby.parseKeywords($('#f-keywords').value);
+    if (keywords.length) card.keywords = keywords;
+    // Onthouden en vergeten plekken horen bij de kaart en blijven bij bewerken staan.
+    if (editing && Array.isArray(editing.places)) card.places = editing.places;
+    if (editing && Array.isArray(editing.noPlaces)) card.noPlaces = editing.noPlaces;
     await db.put(card);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     go('#/kaart/' + encodeURIComponent(card.id), true);
@@ -479,8 +720,63 @@
     m.hidden = false;
   }
 
+  function showLocMsg(text, isError) {
+    const m = $('#loc-msg');
+    m.textContent = text;
+    m.classList.toggle('is-error', !!isError);
+    m.hidden = !text;
+  }
+
+  /** Zet de schakelaars en de teller van onthouden plekken naar de opgeslagen stand. */
+  async function showLocationSettings() {
+    const loc = !!(await db.getMeta('locEnabled'));
+    const osm = !!(await db.getMeta('osmEnabled'));
+    $('#s-loc').checked = loc;
+    $('#s-osm').checked = loc && osm;
+    $('#s-osm').disabled = !loc;
+    const cards = await db.all();
+    const withPlaces = cards.filter((c) => Array.isArray(c.places) && c.places.length);
+    const count = withPlaces.reduce((n, c) => n + c.places.length, 0);
+    $('#places-info').textContent = count
+      ? count + (count === 1 ? ' onthouden plek' : ' onthouden plekken') + ' bij ' +
+        withPlaces.length + (withPlaces.length === 1 ? ' kaart.' : ' kaarten.')
+      : 'Nog geen plekken onthouden.';
+    const blocked = cards.some((c) => Array.isArray(c.noPlaces) && c.noPlaces.length);
+    $('#btn-places-clear').hidden = !count && !blocked;
+  }
+
+  async function setLocEnabled(on) {
+    await db.setMeta('locEnabled', on);
+    showLocMsg('', false);
+    if (on) {
+      // Meteen de positie opvragen, zodat de vraag om toestemming hier komt en niet later in de lijst.
+      lastFix = null;
+      const fix = await getPosition();
+      if (!fix.pos) showLocMsg(fix.message, true);
+    }
+    await showLocationSettings();
+  }
+
+  async function setOsmEnabled(on) {
+    await db.setMeta('osmEnabled', on);
+    if (!on) await clearShopTiles();
+    await showLocationSettings();
+  }
+
+  async function clearPlaces() {
+    if (!confirm('Alle onthouden en vergeten plekken wissen? De kaarten zelf blijven staan.')) return;
+    const cards = await db.all();
+    cards.forEach((c) => { delete c.places; delete c.noPlaces; });
+    await db.putMany(cards);
+    await clearShopTiles();
+    await showLocationSettings();
+    showLocMsg('Alle plekken zijn gewist.', false);
+  }
+
   async function showBackup() {
     $('#backup-msg').hidden = true;
+    showLocMsg('', false);
+    await showLocationSettings();
     const cards = await db.all();
     const last = await db.getMeta('lastBackup');
     $('#backup-info').textContent = cards.length + (cards.length === 1 ? ' kaart' : ' kaarten') + ' op dit toestel. ' +
@@ -536,15 +832,36 @@
       const name = typeof c.name === 'string' ? c.name.trim().slice(0, 60) : '';
       const number = type ? normalizeNumber(c.number, type).slice(0, 500) : '';
       if (!type || !name || !number) return;
-      out.push({
+      const card = {
         id: typeof c.id === 'string' && c.id ? c.id.slice(0, 100) : newId(),
         name, number, type,
         color: isHexColor(c.color) ? c.color : DEFAULT_COLOR,
         createdAt: typeof c.createdAt === 'string' ? c.createdAt : now,
         updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : now
-      });
+      };
+      const keywords = Array.isArray(c.keywords)
+        ? Nearby.parseKeywords(c.keywords.filter((k) => typeof k === 'string').join(',')) : [];
+      if (keywords.length) card.keywords = keywords;
+      const places = cleanPlaces(c.places).map((p) => ({ lat: p.lat, lon: p.lon, n: p.n, last: p.last }));
+      if (places.length) card.places = places;
+      const noPlaces = cleanPlaces(c.noPlaces).map((p) => ({ lat: p.lat, lon: p.lon }));
+      if (noPlaces.length) card.noPlaces = noPlaces;
+      out.push(card);
     });
     return { cards: out, skipped: list.length - out.length };
+  }
+
+  /** Alleen plekken met geldige coördinaten overnemen uit een geïmporteerd bestand. */
+  function cleanPlaces(list) {
+    return (Array.isArray(list) ? list : [])
+      .filter((p) => p && typeof p.lat === 'number' && typeof p.lon === 'number' &&
+        Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
+      .slice(0, 20)
+      .map((p) => ({
+        lat: p.lat, lon: p.lon,
+        n: Number.isInteger(p.n) && p.n > 0 ? p.n : 1,
+        last: typeof p.last === 'string' ? p.last.slice(0, 40) : new Date().toISOString()
+      }));
   }
 
   async function importCards(ev) {
@@ -582,6 +899,12 @@
       if (t) { e.preventDefault(); go(t.getAttribute('data-go')); }
     });
     $('#btn-backup').addEventListener('click', () => go('#/backup'));
+    $('#btn-nearby-retry').addEventListener('click', () => { lastFix = null; showList(); });
+    $('#btn-loc-on').addEventListener('click', async () => { await db.setMeta('locEnabled', true); showList(); });
+    $('#btn-loc-no').addEventListener('click', async () => { await db.setMeta('locEnabled', false); $('#loc-offer').hidden = true; });
+    $('#s-loc').addEventListener('change', (e) => setLocEnabled(e.target.checked).catch((err) => showLocMsg(err.message || String(err), true)));
+    $('#s-osm').addEventListener('change', (e) => setOsmEnabled(e.target.checked).catch((err) => showLocMsg(err.message || String(err), true)));
+    $('#btn-places-clear').addEventListener('click', () => clearPlaces().catch((err) => showLocMsg(err.message || String(err), true)));
     $('#f-search').addEventListener('input', applyFilter);
     $('#f-search').addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;

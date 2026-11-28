@@ -1,7 +1,7 @@
 {
   "name": "Loyaltykaarten",
   "short_name": "Kaarten",
-  "description": "Je klantenkaarten als barcode of QR-code, alleen op dit toestel.",
+  "description": "Je klantenkaarten als barcode of QR-code, met de kaarten van winkels in de buurt bovenaan.",
   "lang": "nl",
   "start_url": "./",
   "scope": "./",

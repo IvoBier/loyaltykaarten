@@ -1,12 +1,13 @@
 /* Service worker: zet de app in de cache zodat hij offline werkt.
    Verhoog VERSION bij elke wijziging aan de bestanden hieronder. */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'loyaltykaarten-' + VERSION;
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './nearby.js',
   './manifest.json',
   './lib/jsbarcode.all.min.js',
   './lib/qrcode.js',
@@ -32,12 +33,14 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Cache eerst; alleen eigen bestanden (er worden geen externe verzoeken gedaan).
+// Cache eerst; alleen eigen bestanden. Het opzoeken van winkels (OpenStreetMap) gaat buiten de cache om.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // De testpagina hoort niet in de cache.
+  if (url.pathname.includes('/tests/')) return;
 
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => {

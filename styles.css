@@ -152,6 +152,20 @@ button, input, select { font: inherit; color: inherit; }
 .card-tile .name { font-weight: 700; font-size: 18px; line-height: 1.2; word-break: break-word; }
 .card-tile .meta { font-size: 13px; opacity: 0.8; }
 
+.section-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #374151;
+}
+.section-gap { margin-top: 32px; }
+.nearby { margin: 0 0 22px; }
+.nearby-status { margin: 0; }
+.nearby .card-list:not(:empty) + .nearby-status { margin-top: 10px; }
+.hint.hint-accent { background: #ccfbf1; }
+.link-muted { color: var(--muted); margin-left: 10px; }
+.show-place { margin: 22px 0 0; }
+
 .empty { text-align: center; padding: 48px 12px; }
 .muted { color: var(--muted); }
 .small { font-size: 14px; }
@@ -214,6 +228,28 @@ select {
   padding-right: 40px;
 }
 input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,118,110,0.2); }
+.field small { display: block; margin-top: 6px; font-size: 14px; line-height: 1.35; font-weight: 400; }
+
+/* ---------- Instellingen ---------- */
+.check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 0 0 16px;
+  padding: 14px;
+  background: var(--surface);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.check input {
+  flex: none;
+  width: 24px; height: 24px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.check input:disabled + span { opacity: 0.5; }
+.check strong { display: block; }
+.check small { display: block; margin-top: 4px; font-size: 14px; line-height: 1.35; }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; min-width: 0; }
 

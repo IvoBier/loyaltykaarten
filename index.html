@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- connect-src: alleen de eigen herkomst, plus OpenStreetMap (Overpass) voor "winkels opzoeken" als dat aan staat. -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://overpass-api.de; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Loyaltykaarten</title>
   <meta name="theme-color" content="#0f766e">
@@ -22,18 +23,32 @@
   <section id="view-list" class="view" hidden>
     <header class="topbar">
       <h1>Kaarten</h1>
-      <button type="button" class="icon-btn" id="btn-backup" aria-label="Back-up">⋯</button>
+      <button type="button" class="icon-btn" id="btn-backup" aria-label="Instellingen en back-up">⋯</button>
     </header>
     <main class="content">
       <p id="backup-hint" class="hint" hidden>
         Nog geen back-up gemaakt. Je telefoon kan de opslag van webapps wissen.
         <button type="button" class="link-btn" data-go="#/backup">Maak back-up</button>
       </p>
+      <p id="loc-offer" class="hint hint-accent" hidden>
+        Kaarten van winkels in de buurt bovenaan zetten?
+        <button type="button" class="link-btn" id="btn-loc-on">Zet locatie aan</button>
+        <button type="button" class="link-btn link-muted" id="btn-loc-no">Nee</button>
+      </p>
       <div id="search" class="search" role="search" hidden>
         <input id="f-search" type="search" placeholder="Zoek een kaart" aria-label="Zoek een kaart"
                autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
         <button type="button" id="btn-search-clear" class="search-clear" aria-label="Zoekopdracht wissen" hidden>×</button>
       </div>
+      <section id="nearby" class="nearby" aria-labelledby="nearby-title" hidden>
+        <h2 id="nearby-title" class="section-title">In de buurt</h2>
+        <ul id="nearby-list" class="card-list"></ul>
+        <p id="nearby-status" class="muted small nearby-status" role="status" hidden>
+          <span id="nearby-status-text"></span>
+          <button type="button" class="link-btn" id="btn-nearby-retry" hidden>Probeer opnieuw</button>
+        </p>
+      </section>
+      <h2 id="all-title" class="section-title" hidden>Alle kaarten</h2>
       <ul id="card-list" class="card-list"></ul>
       <p id="no-results" class="empty muted" role="status" hidden>Geen kaarten gevonden.</p>
       <div id="empty" class="empty" hidden>
@@ -53,6 +68,10 @@
       <div id="show-code" class="show-code" aria-live="polite"></div>
       <p id="show-number" class="show-number"></p>
       <p id="show-error" class="error" hidden></p>
+      <p id="show-place" class="muted small show-place" role="status" hidden>
+        <span id="show-place-text"></span>
+        <button type="button" class="link-btn" id="btn-place-forget" hidden>Vergeet deze plek</button>
+      </p>
     </main>
     <footer class="bottombar bottombar-light">
       <button type="button" class="btn btn-ghost" id="btn-edit">Bewerken</button>
@@ -95,6 +114,14 @@
           </select>
         </label>
 
+        <label class="field">
+          <span>Winkels (optioneel)</span>
+          <input id="f-keywords" name="keywords" type="text" maxlength="300" placeholder="Bijv. Albert Heijn, Gall &amp; Gall"
+                 autocapitalize="words" spellcheck="false">
+          <small class="muted">Namen van winkels waar je deze kaart gebruikt, met komma's ertussen. Alleen nodig als
+            de winkel anders heet dan de kaart; de app zet de kaart dan bovenaan als zo'n winkel in de buurt is.</small>
+        </label>
+
         <fieldset class="field">
           <legend>Kleur</legend>
           <div id="f-colors" class="swatches" role="radiogroup" aria-label="Kleur"></div>
@@ -112,12 +139,36 @@
     </footer>
   </section>
 
-  <!-- Back-up -->
+  <!-- Instellingen en back-up -->
   <section id="view-backup" class="view" hidden>
     <header class="topbar">
-      <h1>Back-up</h1>
+      <h1>Instellingen</h1>
     </header>
     <main class="content">
+      <h2 class="section-title">Locatie</h2>
+      <label class="check">
+        <input type="checkbox" id="s-loc">
+        <span>
+          <strong>Kaarten in de buurt bovenaan</strong>
+          <small class="muted">Gebruikt de locatie van dit toestel. De app onthoudt waar je een kaart toont en zet
+            hem daar de volgende keer bovenaan. Die plekken blijven op dit toestel.</small>
+        </span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="s-osm">
+        <span>
+          <strong>Winkels opzoeken via OpenStreetMap</strong>
+          <small class="muted">Vraagt op welke winkels binnen 250 meter liggen, zodat een kaart ook bovenaan komt
+            in een winkel waar je nog niet was. Daarvoor gaat je positie, afgerond op ongeveer 100 meter, naar
+            overpass-api.de. De gevonden winkels blijven 30 dagen op dit toestel, zodat dat per plek maar af en
+            toe nodig is. Staat dit uit, dan gaat er niets van dit toestel af.</small>
+        </span>
+      </label>
+      <p class="muted small" id="places-info"></p>
+      <button type="button" class="btn btn-secondary btn-block" id="btn-places-clear">Wis onthouden plekken</button>
+      <p id="loc-msg" class="msg" role="status" hidden></p>
+
+      <h2 class="section-title section-gap">Back-up</h2>
       <p>Je kaarten staan alleen op dit toestel. Je telefoon kan de opslag van webapps wissen,
          bijvoorbeeld als het toestel vol raakt of als je de browsergegevens wist. Maak daarom
          af en toe een back-up en bewaar het bestand buiten de app, bijvoorbeeld in Bestanden,
@@ -129,9 +180,11 @@
         <input type="file" id="f-import" accept="application/json,.json" hidden>
       </label>
       <p class="muted small">Bij import worden kaarten toegevoegd. Een kaart die al bestaat
-         (zelfde id) wordt overschreven door de versie uit het bestand.</p>
+         (zelfde id) wordt overschreven door de versie uit het bestand. De back-up bevat ook de
+         onthouden plekken per kaart.</p>
       <p id="backup-msg" class="msg" role="status" hidden></p>
-      <p class="muted small">Er gaat niets van dit toestel af: geen account, geen sync, geen analytics.</p>
+      <p class="muted small">Geen account, geen sync, geen analytics. Alleen als je winkels opzoeken aanzet,
+         gaat je afgeronde positie naar OpenStreetMap.</p>
     </main>
     <footer class="bottombar">
       <button type="button" class="btn btn-dark btn-block" data-go="#/">Terug</button>
@@ -150,6 +203,7 @@
 
   <script src="lib/jsbarcode.all.min.js"></script>
   <script src="lib/qrcode.js"></script>
+  <script src="nearby.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
