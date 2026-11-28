@@ -210,12 +210,37 @@
       meta.textContent = TYPES[c.type] ? TYPES[c.type].label : c.type;
       btn.append(name, meta);
       btn.addEventListener('click', () => go('#/kaart/' + encodeURIComponent(c.id)));
+      li.dataset.search = foldText(c.name) + '\n' + foldText(c.number);
       li.appendChild(btn);
       ul.appendChild(li);
     });
     $('#empty').hidden = cards.length > 0;
+    // Zoeken heeft pas zin bij meer dan één kaart; elke keer met een lege zoekbalk beginnen.
+    $('#search').hidden = cards.length < 2;
+    $('#f-search').value = '';
+    applyFilter();
     const lastBackup = await db.getMeta('lastBackup');
     $('#backup-hint').hidden = !(cards.length > 0 && !lastBackup);
+  }
+
+  // Kleine letters en zonder accenten, zodat "hema" ook "HEMA" en "cafe" ook "Café" vindt.
+  function foldText(s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  }
+
+  /** Toont alleen de kaarten waarvan naam of nummer alle zoekwoorden bevat. Geeft de zichtbare tegels terug. */
+  function applyFilter() {
+    const words = foldText($('#f-search').value).split(/\s+/).filter(Boolean);
+    const items = Array.from($('#card-list').children);
+    const visible = [];
+    items.forEach((li) => {
+      const hit = words.every((w) => li.dataset.search.includes(w));
+      li.hidden = !hit;
+      if (hit) visible.push(li);
+    });
+    $('#btn-search-clear').hidden = words.length === 0;
+    $('#no-results').hidden = !(items.length > 0 && visible.length === 0);
+    return visible;
   }
 
   // ---------- Kaart tonen ----------
@@ -557,6 +582,20 @@
       if (t) { e.preventDefault(); go(t.getAttribute('data-go')); }
     });
     $('#btn-backup').addEventListener('click', () => go('#/backup'));
+    $('#f-search').addEventListener('input', applyFilter);
+    $('#f-search').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      // Blijft er precies één kaart over, dan opent Enter die kaart meteen.
+      const visible = applyFilter();
+      if (visible.length === 1) visible[0].querySelector('button').click();
+      else e.target.blur();
+    });
+    $('#btn-search-clear').addEventListener('click', () => {
+      $('#f-search').value = '';
+      applyFilter();
+      $('#f-search').focus();
+    });
     $('#card-form').addEventListener('submit', saveForm);
     $('#btn-cancel').addEventListener('click', cancelForm);
     $('#btn-delete').addEventListener('click', deleteCard);

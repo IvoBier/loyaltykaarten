@@ -29,7 +29,13 @@
         Nog geen back-up gemaakt. Je telefoon kan de opslag van webapps wissen.
         <button type="button" class="link-btn" data-go="#/backup">Maak back-up</button>
       </p>
+      <div id="search" class="search" role="search" hidden>
+        <input id="f-search" type="search" placeholder="Zoek een kaart" aria-label="Zoek een kaart"
+               autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+        <button type="button" id="btn-search-clear" class="search-clear" aria-label="Zoekopdracht wissen" hidden>×</button>
+      </div>
       <ul id="card-list" class="card-list"></ul>
+      <p id="no-results" class="empty muted" role="status" hidden>Geen kaarten gevonden.</p>
       <div id="empty" class="empty" hidden>
         <p>Nog geen kaarten.</p>
         <p class="muted">Tik op <strong>Kaart toevoegen</strong> om te beginnen.</p>

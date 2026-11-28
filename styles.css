@@ -111,6 +111,21 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 /* ---------- Lijst ---------- */
+.search { position: relative; margin: 0 0 14px; }
+.search input { padding-right: 52px; }
+.search input::-webkit-search-cancel-button,
+.search input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+.search-clear {
+  position: absolute;
+  top: 4px; right: 4px;
+  width: 44px; height: 44px;
+  border: 0; border-radius: 22px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 26px; line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
 .card-list {
   list-style: none;
   margin: 0; padding: 0;
@@ -180,7 +195,7 @@ button, input, select { font: inherit; color: inherit; }
 /* ---------- Formulier ---------- */
 .field { display: block; margin: 0 0 18px; border: 0; padding: 0; }
 .field > span, .field > legend { display: block; margin-bottom: 6px; font-weight: 600; font-size: 15px; color: #374151; padding: 0; }
-input[type="text"], select {
+input[type="text"], input[type="search"], select {
   width: 100%;
   min-height: 52px;
   padding: 12px 14px;
