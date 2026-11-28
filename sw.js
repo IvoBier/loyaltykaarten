@@ -1,6 +1,6 @@
 /* Service worker: zet de app in de cache zodat hij offline werkt.
    Verhoog VERSION bij elke wijziging aan de bestanden hieronder. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'loyaltykaarten-' + VERSION;
 const ASSETS = [
   './',

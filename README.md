@@ -9,7 +9,7 @@ Een kleine PWA om klantenkaarten op je telefoon te bewaren en aan de kassa als b
 
 ## Wijzigingen uitrollen
 De service worker serveert de app eerst uit de cache. Verhoog na elke wijziging `VERSION` in `sw.js`
-(bijv. `v1` → `v2`), anders blijft de iPhone de oude versie tonen. Na het uitrollen de app één keer
+(bijv. `v1` → `v2`), anders blijft de telefoon de oude versie tonen. Na het uitrollen de app één keer
 openen, sluiten en opnieuw openen.
 
 ## Lokaal testen

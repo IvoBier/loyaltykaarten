@@ -470,7 +470,7 @@
     const filename = 'loyaltykaarten-' + new Date().toISOString().slice(0, 10) + '.json';
     const blob = new Blob([json], { type: 'application/json' });
 
-    // Op een telefoon: deelmenu (Bewaar in Bestanden). Anders: gewone download.
+    // Op een telefoon: deelmenu (bewaren in Bestanden of Drive). Anders: gewone download.
     const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     let file = null;
     try { file = new File([blob], filename, { type: 'application/json' }); } catch (e) { file = null; }
