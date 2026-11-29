@@ -181,13 +181,43 @@
       </label>
       <p class="muted small">Bij import worden kaarten toegevoegd. Een kaart die al bestaat
          (zelfde id) wordt overschreven door de versie uit het bestand. De back-up bevat ook de
-         onthouden plekken per kaart.</p>
+         onthouden plekken per kaart. Heb je kaarten van iemand gekregen? Bewaar dat bestand op je
+         telefoon en kies het hier.</p>
       <p id="backup-msg" class="msg" role="status" hidden></p>
-      <p class="muted small">Geen account, geen sync, geen analytics. Alleen als je winkels opzoeken aanzet,
-         gaat je afgeronde positie naar OpenStreetMap.</p>
+
+      <h2 class="section-title section-gap">Delen</h2>
+      <p>Stuur een paar kaarten naar iemand anders, bijvoorbeeld via WhatsApp. De ander importeert
+         het bestand in zijn eigen Loyaltykaarten-app. Onthouden plekken gaan niet mee.</p>
+      <button type="button" class="btn btn-secondary btn-block" data-go="#/delen">Kaarten delen</button>
+      <p class="muted small">Geen account, geen sync, geen analytics. De app stuurt zelf niets door, behalve je
+         afgeronde positie naar OpenStreetMap als je winkels opzoeken aanzet. Verder verlaat alleen wat je
+         zelf exporteert of deelt dit toestel.</p>
     </main>
     <footer class="bottombar">
       <button type="button" class="btn btn-dark btn-block" data-go="#/">Terug</button>
+    </footer>
+  </section>
+
+  <!-- Kaarten delen -->
+  <section id="view-share" class="view" hidden>
+    <header class="topbar">
+      <h1>Kaarten delen</h1>
+    </header>
+    <main class="content">
+      <div id="share-pick">
+        <p>Vink de kaarten aan die je wilt delen. Je krijgt één bestand dat je kunt versturen;
+           de ander importeert het in zijn eigen Loyaltykaarten-app.</p>
+        <p class="muted small">Wie het bestand heeft, kan deze kaarten ook gebruiken. Je eigen kaarten
+           blijven gewoon staan.</p>
+        <p class="share-tools"><button type="button" class="link-btn" id="btn-share-all">Alles selecteren</button></p>
+        <ul id="share-list" class="share-list"></ul>
+      </div>
+      <p id="share-empty" class="empty muted" hidden>Er zijn nog geen kaarten om te delen.</p>
+      <p id="share-msg" class="msg" role="status" hidden></p>
+    </main>
+    <footer class="bottombar">
+      <button type="button" class="btn btn-ghost" data-go="#/backup">Terug</button>
+      <button type="button" class="btn btn-primary btn-grow" id="btn-share-send" disabled>Deel kaarten</button>
     </footer>
   </section>
 

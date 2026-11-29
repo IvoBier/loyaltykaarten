@@ -153,7 +153,7 @@
   }
 
   // ---------- Routing ----------
-  const views = ['list', 'show', 'form', 'backup'];
+  const views = ['list', 'show', 'form', 'backup', 'share'];
   let current = { view: null, id: null };
 
   function go(hash, replace) {
@@ -167,6 +167,7 @@
     if ((m = h.match(/^\/kaart\/(.+)$/))) return { view: 'show', id: decodeURIComponent(m[1]) };
     if ((m = h.match(/^\/bewerk\/(.+)$/))) return { view: 'form', id: decodeURIComponent(m[1]) };
     if (h === '/backup') return { view: 'backup', id: null };
+    if (h === '/delen') return { view: 'share', id: null };
     return { view: 'list', id: null };
   }
 
@@ -182,6 +183,7 @@
       else if (r.view === 'show') await showCard(r.id);
       else if (r.view === 'form') await showForm(r.id);
       else if (r.view === 'backup') await showBackup();
+      else if (r.view === 'share') await showShare();
     } catch (e) {
       console.error(e);
       alert('Er ging iets mis: ' + (e && e.message ? e.message : e));
@@ -789,25 +791,112 @@
     const data = { format: 'loyaltykaarten', version: 1, exportedAt: new Date().toISOString(), cards };
     const json = JSON.stringify(data, null, 2);
     const filename = 'loyaltykaarten-' + new Date().toISOString().slice(0, 10) + '.json';
-    const blob = new Blob([json], { type: 'application/json' });
+    const how = await deliverJson(json, filename, 'Back-up loyaltykaarten');
+    if (how === 'cancelled') { showMsg('Export geannuleerd.', true); return; }
+    await db.setMeta('lastBackup', data.exportedAt);
+    await showBackup();
+    showMsg('Back-up gemaakt: ' + cards.length + (cards.length === 1 ? ' kaart.' : ' kaarten.'));
+  }
 
-    // Op een telefoon: deelmenu (bewaren in Bestanden of Drive). Anders: gewone download.
+  /**
+   * Geeft een JSON-bestand mee: op een telefoon via het deelmenu (WhatsApp, Bestanden, Drive),
+   * anders als gewone download. Geeft 'shared', 'downloaded' of 'cancelled' terug.
+   */
+  async function deliverJson(json, filename, title) {
+    const blob = new Blob([json], { type: 'application/json' });
     const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     let file = null;
     try { file = new File([blob], filename, { type: 'application/json' }); } catch (e) { file = null; }
     if (touch && file && navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: 'Back-up loyaltykaarten' });
+        await navigator.share({ files: [file], title });
+        return 'shared';
       } catch (e) {
-        if (e && e.name === 'AbortError') { showMsg('Export geannuleerd.', true); return; }
-        downloadBlob(blob, filename);
+        if (e && e.name === 'AbortError') return 'cancelled';
       }
-    } else {
-      downloadBlob(blob, filename);
     }
-    await db.setMeta('lastBackup', data.exportedAt);
-    await showBackup();
-    showMsg('Back-up gemaakt: ' + cards.length + (cards.length === 1 ? ' kaart.' : ' kaarten.'));
+    downloadBlob(blob, filename);
+    return 'downloaded';
+  }
+
+  // ---------- Kaarten delen ----------
+  let shareCards = []; // de kaarten zoals ze in het deelscherm staan
+
+  async function showShare() {
+    shareCards = (await db.all()).sort((a, b) => a.name.localeCompare(b.name, 'nl', { sensitivity: 'base' }));
+    const ul = $('#share-list');
+    ul.textContent = '';
+    shareCards.forEach((c) => {
+      const li = document.createElement('li');
+      const label = document.createElement('label');
+      label.className = 'share-item';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = c.id;
+      const dot = document.createElement('span');
+      dot.className = 'share-dot';
+      dot.style.background = isHexColor(c.color) ? c.color : DEFAULT_COLOR;
+      const name = document.createElement('span');
+      name.className = 'share-name';
+      name.textContent = c.name;
+      label.append(box, dot, name);
+      li.appendChild(label);
+      ul.appendChild(li);
+    });
+    $('#share-empty').hidden = shareCards.length > 0;
+    $('#share-pick').hidden = shareCards.length === 0;
+    $('#share-msg').hidden = true;
+    updateShareButton();
+  }
+
+  function shareBoxes() {
+    return Array.from(document.querySelectorAll('#share-list input[type="checkbox"]'));
+  }
+
+  function updateShareButton() {
+    const boxes = shareBoxes();
+    const n = boxes.filter((b) => b.checked).length;
+    const btn = $('#btn-share-send');
+    btn.disabled = n === 0;
+    btn.textContent = n === 0 ? 'Deel kaarten' : 'Deel ' + n + (n === 1 ? ' kaart' : ' kaarten');
+    $('#btn-share-all').textContent = boxes.length > 0 && n === boxes.length ? 'Niets selecteren' : 'Alles selecteren';
+  }
+
+  function toggleShareAll() {
+    const boxes = shareBoxes();
+    const all = boxes.length > 0 && boxes.every((b) => b.checked);
+    boxes.forEach((b) => { b.checked = !all; });
+    updateShareButton();
+  }
+
+  function showShareMsg(text, isError) {
+    const m = $('#share-msg');
+    m.textContent = text;
+    m.classList.toggle('is-error', !!isError);
+    m.hidden = false;
+  }
+
+  /** Maakt een bestand met alleen de aangevinkte kaarten; de ander leest het in met "Importeer JSON-bestand". */
+  async function sendShare() {
+    const ids = new Set(shareBoxes().filter((b) => b.checked).map((b) => b.value));
+    // Alleen de kaart zelf en de winkelnamen gaan mee; onthouden plekken zeggen waar jij komt en blijven hier.
+    const cards = shareCards.filter((c) => ids.has(c.id)).map((c) => {
+      const card = {
+        id: c.id, name: c.name, number: c.number, type: c.type, color: c.color,
+        createdAt: c.createdAt, updatedAt: c.updatedAt
+      };
+      if (Array.isArray(c.keywords) && c.keywords.length) card.keywords = c.keywords;
+      return card;
+    });
+    if (!cards.length) return;
+    const data = { format: 'loyaltykaarten', version: 1, shared: true, exportedAt: new Date().toISOString(), cards };
+    const filename = 'kaarten-gedeeld-' + data.exportedAt.slice(0, 10) + '.json';
+    const how = await deliverJson(JSON.stringify(data, null, 2), filename, 'Loyaltykaarten');
+    if (how === 'cancelled') { showShareMsg('Delen geannuleerd.', true); return; }
+    const count = cards.length + (cards.length === 1 ? ' kaart' : ' kaarten');
+    showShareMsg(how === 'shared'
+      ? count + ' gedeeld. De ander bewaart het bestand en kiest in zijn app ⋯ en dan "Importeer JSON-bestand".'
+      : count + ' opgeslagen als ' + filename + '. Stuur dat bestand door; de ander kiest in zijn app ⋯ en dan "Importeer JSON-bestand".');
   }
 
   function downloadBlob(blob, filename) {
@@ -823,7 +912,7 @@
 
   function validateImported(raw) {
     const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.cards) ? raw.cards : null);
-    if (!list) throw new Error('Dit is geen back-up van Loyaltykaarten.');
+    if (!list) throw new Error('Dit is geen bestand van Loyaltykaarten.');
     const now = new Date().toISOString();
     const out = [];
     list.forEach((c) => {
@@ -876,8 +965,15 @@
       try { raw = JSON.parse(text); } catch (e) { throw new Error('Het bestand is geen geldige JSON.'); }
       const { cards, skipped } = validateImported(raw);
       if (!cards.length) throw new Error('Geen bruikbare kaarten gevonden in het bestand.');
-      const existing = new Set((await db.all()).map((c) => c.id));
+      const existing = new Map((await db.all()).map((c) => [c.id, c]));
       const overwrite = cards.filter((c) => existing.has(c.id)).length;
+      // Een gedeelde kaart heeft geen plekken; wat hier al onthouden was voor die kaart blijft dan staan.
+      cards.forEach((c) => {
+        const old = existing.get(c.id);
+        if (!old) return;
+        if (!c.places && Array.isArray(old.places)) c.places = old.places;
+        if (!c.noPlaces && Array.isArray(old.noPlaces)) c.noPlaces = old.noPlaces;
+      });
       let q = cards.length + (cards.length === 1 ? ' kaart' : ' kaarten') + ' importeren?';
       if (overwrite) q += '\n' + overwrite + ' daarvan ' + (overwrite === 1 ? 'bestaat' : 'bestaan') + ' al en ' + (overwrite === 1 ? 'wordt' : 'worden') + ' overschreven.';
       if (!confirm(q)) { showMsg('Import geannuleerd.', true); return; }
@@ -927,6 +1023,9 @@
     $('#f-number').addEventListener('input', updatePreview);
     $('#f-type').addEventListener('change', () => { updateInputMode(); updatePreview(); });
     $('#btn-export').addEventListener('click', () => exportCards().catch((e) => showMsg(e.message || String(e), true)));
+    $('#share-list').addEventListener('change', updateShareButton);
+    $('#btn-share-all').addEventListener('click', toggleShareAll);
+    $('#btn-share-send').addEventListener('click', () => sendShare().catch((e) => showShareMsg(e.message || String(e), true)));
     $('#f-import').addEventListener('change', importCards);
     window.addEventListener('hashchange', route);
     route();
