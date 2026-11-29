@@ -153,7 +153,7 @@
   }
 
   // ---------- Routing ----------
-  const views = ['list', 'show', 'form', 'backup', 'share'];
+  const views = ['list', 'show', 'form', 'backup', 'share', 'versions'];
   let current = { view: null, id: null };
 
   function go(hash, replace) {
@@ -168,6 +168,7 @@
     if ((m = h.match(/^\/bewerk\/(.+)$/))) return { view: 'form', id: decodeURIComponent(m[1]) };
     if (h === '/backup') return { view: 'backup', id: null };
     if (h === '/delen') return { view: 'share', id: null };
+    if (h === '/versies') return { view: 'versions', id: null };
     return { view: 'list', id: null };
   }
 
@@ -184,6 +185,7 @@
       else if (r.view === 'form') await showForm(r.id);
       else if (r.view === 'backup') await showBackup();
       else if (r.view === 'share') await showShare();
+      else if (r.view === 'versions') showVersions();
     } catch (e) {
       console.error(e);
       alert('Er ging iets mis: ' + (e && e.message ? e.message : e));
@@ -1029,10 +1031,80 @@
     $('#f-import').addEventListener('change', importCards);
     window.addEventListener('hashchange', route);
     route();
+    showVersion().catch(() => {});
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker niet geregistreerd', e));
     }
+  }
+
+  // ---------- Versie ----------
+  /** Versienummers van deze app in de cache, oudste eerst. De cachenaam komt uit sw.js ("loyaltykaarten-v6"). */
+  async function cachedVersions() {
+    return (await caches.keys())
+      .map((k) => /^loyaltykaarten-v(\d+)$/.exec(k))
+      .filter(Boolean)
+      .map((m) => Number(m[1]))
+      .sort((a, b) => a - b);
+  }
+
+  /**
+   * Toont welke versie deze pagina is. De pagina komt uit de cache van de service worker, dus de naam van die
+   * cache is de versie. Eén keer lezen, meteen bij het laden: komt er intussen op de achtergrond een nieuwere
+   * versie binnen, dan staan er even twee caches en is de oudste de versie die nu in beeld is. Het nummer
+   * verandert daarom pas als de nieuwe versie bij de volgende keer openen ook echt getoond wordt.
+   */
+  async function showVersion() {
+    if (!('caches' in window)) return;
+    let versions = await cachedVersions();
+    if (!versions.length && 'serviceWorker' in navigator) {
+      // Allereerste bezoek: de cache wordt nu pas gevuld, met dezelfde bestanden als die net geladen zijn.
+      await navigator.serviceWorker.ready;
+      versions = await cachedVersions();
+    }
+    if (!versions.length) return;
+    shownVersion = versions[0];
+    document.querySelectorAll('[data-version]').forEach((el) => {
+      el.textContent = el.dataset.version + 'v' + shownVersion;
+      el.hidden = false;
+    });
+    if (current.view === 'versions') showVersions();
+  }
+
+  let shownVersion = null; // nummer van de versie die nu in beeld is, zodra dat bekend is
+
+  // Versieoverzicht, nieuwste eerst. Zet er bij elke nieuwe VERSION in sw.js een regel bovenaan bij.
+  const CHANGELOG = [
+    { v: 6, date: '29 november 2026', text: 'Versienummer in beeld, en dit overzicht.' },
+    { v: 5, date: '29 november 2026', text: 'Kaarten delen: een paar kaarten aanvinken en als bestand naar iemand sturen.' },
+    { v: 4, date: '28 november 2026', text: 'Kaarten in de buurt bovenaan: de app onthoudt waar je een kaart toont en kan winkels in de buurt opzoeken. Nieuw veld Winkels per kaart.' },
+    { v: 3, date: '28 november 2026', text: 'Zoekbalk om kaarten te filteren op naam of nummer.' },
+    { v: 2, date: '28 november 2026', text: 'Teksten kloppen nu ook voor Android.' },
+    { v: 1, date: '28 november 2026', text: 'Eerste versie: kaarten toevoegen, scannen, tonen als streepjescode of QR-code, back-up maken en terugzetten.' }
+  ];
+
+  function showVersions() {
+    const ol = $('#version-list');
+    ol.textContent = '';
+    CHANGELOG.forEach((entry) => {
+      const li = document.createElement('li');
+      const head = document.createElement('p');
+      head.className = 'version-head';
+      const num = document.createElement('strong');
+      num.textContent = 'v' + entry.v;
+      head.append(num, ' · ' + entry.date);
+      if (entry.v === shownVersion) {
+        const badge = document.createElement('span');
+        badge.className = 'version-badge';
+        badge.textContent = 'deze versie';
+        head.append(' ', badge);
+      }
+      const text = document.createElement('p');
+      text.className = 'version-text';
+      text.textContent = entry.text;
+      li.append(head, text);
+      ol.appendChild(li);
+    });
   }
 
   init();

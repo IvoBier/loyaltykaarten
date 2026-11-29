@@ -39,6 +39,11 @@ De service worker serveert de app eerst uit de cache. Verhoog na elke wijziging 
 (bijv. `v1` → `v2`), anders blijft de telefoon de oude versie tonen. Na het uitrollen de app één keer
 openen, sluiten en opnieuw openen.
 
+Het versienummer staat in de app naast "Kaarten" en onderaan Instellingen. De app leest het uit de naam
+van de cache, dus het komt rechtstreeks uit `VERSION` in `sw.js` en hoeft nergens anders te worden bijgewerkt.
+Zet bij elke nieuwe versie wel een regel bovenaan `CHANGELOG` in `app.js`; die lijst is het versieoverzicht
+in de app (Instellingen › Versieoverzicht).
+
 ## Lokaal testen
 ```
 python -m http.server 8000

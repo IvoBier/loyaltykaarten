@@ -22,7 +22,7 @@
   <!-- Lijst -->
   <section id="view-list" class="view" hidden>
     <header class="topbar">
-      <h1>Kaarten</h1>
+      <h1>Kaarten <span class="app-version" data-version hidden></span></h1>
       <button type="button" class="icon-btn" id="btn-backup" aria-label="Instellingen en back-up">⋯</button>
     </header>
     <main class="content">
@@ -192,6 +192,10 @@
       <p class="muted small">Geen account, geen sync, geen analytics. De app stuurt zelf niets door, behalve je
          afgeronde positie naar OpenStreetMap als je winkels opzoeken aanzet. Verder verlaat alleen wat je
          zelf exporteert of deelt dit toestel.</p>
+      <p class="muted small">
+        <span data-version="Loyaltykaarten versie " hidden></span>
+        <button type="button" class="link-btn" data-go="#/versies">Versieoverzicht</button>
+      </p>
     </main>
     <footer class="bottombar">
       <button type="button" class="btn btn-dark btn-block" data-go="#/">Terug</button>
@@ -218,6 +222,19 @@
     <footer class="bottombar">
       <button type="button" class="btn btn-ghost" data-go="#/backup">Terug</button>
       <button type="button" class="btn btn-primary btn-grow" id="btn-share-send" disabled>Deel kaarten</button>
+    </footer>
+  </section>
+
+  <!-- Versieoverzicht -->
+  <section id="view-versions" class="view" hidden>
+    <header class="topbar">
+      <h1>Versies</h1>
+    </header>
+    <main class="content">
+      <ol id="version-list" class="version-list"></ol>
+    </main>
+    <footer class="bottombar">
+      <button type="button" class="btn btn-dark btn-block" data-go="#/backup">Terug</button>
     </footer>
   </section>
 
